@@ -269,22 +269,25 @@ fn bounce(
 fn camera_follow(
     time: Res<Time>,
     mut timer: ResMut<PhysicsTimer>,
-    mut camera_query: Query<(&mut Speed, &Transform, &Player), With<Camera3d>>,
+    mut camera_query: Query<(&mut Speed, &mut Transform, &Player), With<Camera3d>>,
     player_obj_query: Query<
         (&Speed, &Transform, &Player),
         (With<PlayerControl>, Without<Camera3d>),
     >,
 ) {
     if timer.0.tick(time.delta()).just_finished() {
-        for (mut cam_speed, cam_transform, cam_player_id) in &mut camera_query {
+        for (mut cam_speed, mut cam_transform, cam_player_id) in &mut camera_query {
             for (player_obj_speed, player_obj_transform, player_obj_id) in player_obj_query {
                 // Adjust each camera position and orientation
                 // to follow the corresponding player object
                 if cam_player_id.0 == player_obj_id.0 {
-                    cam_speed.x = player_obj_speed.x;
-                    cam_speed.y = player_obj_speed.y;
-                    cam_speed.z = player_obj_speed.z;
-                    //cam_transform.look_at(player_obj_transform.translation, Vec3::Y);
+                    cam_speed.x =
+                        player_obj_speed.x * (1. + 0.1 * player_obj_transform.translation.x.abs());
+                    cam_speed.y =
+                        player_obj_speed.y * (1. + 0.1 * player_obj_transform.translation.y.abs());
+                    cam_speed.z =
+                        player_obj_speed.z * (1. + 0.1 * player_obj_transform.translation.z.abs());
+                    cam_transform.look_at(player_obj_transform.translation, Vec3::Y);
                 }
             }
         }
