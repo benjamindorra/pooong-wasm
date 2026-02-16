@@ -25,6 +25,12 @@ struct Player(u8);
 #[derive(Component)]
 struct Dynamic;
 
+enum SelectAxis3D {
+    X,
+    Y,
+    Z,
+}
+
 const PHYSICS_DELTA: f32 = 1. / 60.;
 const GRAVITY_ACCEL: f32 = 9.8;
 
@@ -57,7 +63,7 @@ fn setup(
         },
     ));
     commands.spawn((
-        Mesh3d(meshes.add(Capsule3d::new(1., 0.))),
+        Mesh3d(meshes.add(Capsule3d::new(0.5, 0.))),
         MeshMaterial3d(materials.add(StandardMaterial {
             ..Default::default()
         })),
@@ -65,7 +71,7 @@ fn setup(
         Speed {
             x: 0.,
             y: 0.,
-            z: 2.,
+            z: 0.,
         },
         Fall,
         Dynamic,
@@ -184,57 +190,71 @@ fn apply_speed(
     }
 }
 
-fn max_index_3(a: f32, b: f32, c: f32) -> usize {
-    if a >= b && a >= c {
-        0
-    } else if b >= a && b >= c {
-        1
+fn intersecting_axis_3d(x: f32, y: f32, z: f32) -> SelectAxis3D {
+    if x >= y && x >= z {
+        SelectAxis3D::X
+    } else if y >= x && y >= z {
+        SelectAxis3D::Y
     } else {
-        2
+        SelectAxis3D::Z
     }
 }
 
 fn bounce(
     time: Res<Time>,
     mut dynamic_query: Query<
-        (&mut Speed, &Transform, Entity),
+        (&mut Speed, &mut Transform, Entity),
         (With<Collision>, Without<PlayerControl>, With<Dynamic>),
     >,
     obstacle_query: Query<(&Speed, &Transform, Entity), (With<Collision>, Without<Dynamic>)>,
     mut timer: ResMut<PhysicsTimer>,
 ) {
     if timer.0.tick(time.delta()).just_finished() {
-        for (mut speed, object, object_id) in &mut dynamic_query {
+        for (mut speed, mut object, object_id) in &mut dynamic_query {
             for (obstacle_speed, obstacle, obstacle_id) in &obstacle_query {
                 if object_id != obstacle_id {
                     let x_dist = object.translation.x - obstacle.translation.x;
-                    let x_bounds_dist = x_dist.abs() - ((object.scale.x + obstacle.scale.x) / 2.);
+                    let x_bounds_size = (object.scale.x + obstacle.scale.x) / 2.;
+                    let x_bounds_dist = x_dist.abs() - x_bounds_size;
                     let y_dist = object.translation.y - obstacle.translation.y;
-                    let y_bounds_dist = y_dist.abs() - ((object.scale.y + obstacle.scale.y) / 2.);
+                    let y_bounds_size = (object.scale.y + obstacle.scale.y) / 2.;
+                    let y_bounds_dist = y_dist.abs() - y_bounds_size;
                     let z_dist = object.translation.z - obstacle.translation.z;
-                    let z_bounds_dist = z_dist.abs() - ((object.scale.z + obstacle.scale.z) / 2.);
+                    let z_bounds_size = (object.scale.z + obstacle.scale.z) / 2.;
+                    let z_bounds_dist = z_dist.abs() - z_bounds_size;
 
                     // Check for collision with the bounding box
                     if x_bounds_dist < 0.5 && y_bounds_dist < 0.5 && z_bounds_dist < 0.5 {
-                        match max_index_3(x_bounds_dist, y_bounds_dist, z_bounds_dist) {
-                            0 => {
+                        match intersecting_axis_3d(x_bounds_dist, y_bounds_dist, z_bounds_dist) {
+                            SelectAxis3D::X => {
                                 // Check that the moving object speed is directed towards the obstacle
                                 // to avoid double trigger
                                 if (speed.x * x_dist) < 0. {
                                     speed.x = -speed.x;
                                 }
+                                // If the distance is negative, set it to 0
+                                // Helps avoid collision bugs
+                                // TODO: improve so it follows the orientation
+                                if x_bounds_dist < 0. {
+                                    object.translation.x = obstacle.translation.x + x_bounds_size;
+                                }
                             }
-                            1 => {
+                            SelectAxis3D::Y => {
                                 if (speed.y * y_dist) < 0. {
                                     speed.y = -speed.y;
                                 }
+                                if y_bounds_dist < 0. {
+                                    object.translation.y = obstacle.translation.y + y_bounds_size;
+                                }
                             }
-                            2 => {
+                            SelectAxis3D::Z => {
                                 if (speed.z * z_dist) < 0. {
                                     speed.z = -speed.z;
                                 }
+                                if z_bounds_dist < 0. {
+                                    object.translation.z = obstacle.translation.z + z_bounds_size;
+                                }
                             }
-                            _ => {}
                         }
                         speed.x += obstacle_speed.x;
                         speed.y += obstacle_speed.y;
