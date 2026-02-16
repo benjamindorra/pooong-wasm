@@ -142,14 +142,25 @@ fn player_control(
             speed.z = 10.;
         }
 
+        if keyboard_input.pressed(KeyCode::Space) {
+            speed.y = 10.;
+        }
+
+        if keyboard_input.pressed(KeyCode::ControlLeft) {
+            speed.y = -10.;
+        }
+
         if keyboard_input.any_just_released([
             KeyCode::KeyD,
             KeyCode::KeyA,
             KeyCode::KeyW,
             KeyCode::KeyS,
+            KeyCode::Space,
+            KeyCode::ControlLeft,
         ]) {
             speed.x = 0.;
             speed.z = 0.;
+            speed.y = 0.;
         }
     }
 }
