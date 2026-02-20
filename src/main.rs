@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bevy::{light::PointLight, pbr::StandardMaterial, prelude::*};
 
 #[derive(Resource)]
@@ -65,10 +67,23 @@ enum SelectAxis3D {
     Z,
 }
 
+#[derive(Message)]
+struct RoundEnd;
+
+#[derive(Message)]
+struct RoundStart;
+
 const PHYSICS_DELTA: f32 = 1. / 60.;
 const RULES_DELTA: f32 = 1. / 60.;
 const GRAVITY_ACCEL: f32 = 9.8;
 const COLLISION_MIN_DIST: f32 = 0.5;
+const PLAYER1_START_POS: Vec3 = Vec3::new(0., 0., 5.);
+const PLAYER2_START_POS: Vec3 = Vec3::new(0., 0., -5.);
+const BALL_START_POS_PAIR_ROUND: Vec3 = Vec3::new(0., 2., 3.);
+const BALL_START_POS_ODD_ROUND: Vec3 = Vec3::new(0., 2., -3.);
+const BALL_START_VEL: Vec3 = Vec3::new(0., 0., 0.);
+const PLAYER1_CAMERA_POS: Vec3 = Vec3::new(0., 3., 12.);
+const PLAYER2_CAMERA_POS: Vec3 = Vec3::new(0., 3., -12.);
 
 fn main() {
     App::new()
@@ -100,31 +115,6 @@ fn setup(
             y: 0.,
             z: 0.,
         },
-    ));
-    // Ball
-    commands.spawn((
-        Mesh3d(meshes.add(Capsule3d::new(0.5, 0.))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            ..Default::default()
-        })),
-        Transform::from_xyz(0., 2., 5.).with_scale(Vec3::new(0.5, 0.5, 0.5)),
-        Speed {
-            x: 0.,
-            y: 0.,
-            z: 0.,
-        },
-        Fall,
-        Dynamic,
-        Collision,
-        ActivePlayer(2),
-        NumExchanges(0),
-        NumBounces {
-            player1: 0,
-            player2: 0,
-            net: 0,
-            ground: 0,
-        },
-        EndRound(false),
     ));
     // Table Player 1 side
     commands.spawn((
@@ -467,11 +457,18 @@ impl Plugin for Rules {
             RULES_DELTA,
             TimerMode::Repeating,
         )));
+        app.add_message::<RoundStart>();
+        app.add_message::<RoundEnd>();
         app.add_systems(Startup, init_scores);
         app.add_systems(
             Update,
-            (collision_rules, modify_points, round_ender).chain(),
+            (collision_rules, modify_points, round_ender, round_starter).chain(),
         );
+        app.world_mut().write_message(RoundEnd);
+        //app.add_systems(Update, round_starter.run(On<RoundEndEvent>));
+        //app.add_observer(|_: On<RoundEndEvent>, app: &mut App| {
+        //    app.add_systems(Startup, round_starter); //_if(once_after_delay(Duration::from_secs(3)));
+        //});
     }
 }
 
@@ -581,13 +578,85 @@ fn round_ender(
     mut timer: ResMut<RulesTimer>,
     mut commands: Commands,
     ball_query: Query<(Entity, &EndRound), (With<Collision>, With<Dynamic>)>,
+    mut message: MessageWriter<RoundEnd>,
 ) {
     if timer.0.tick(time.delta()).just_finished() {
         for (entity, end_round) in ball_query {
             if end_round.0 {
                 commands.entity(entity).despawn();
+                message.write(RoundEnd);
             }
         }
+    }
+}
+
+fn round_starter(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut players_query: Query<
+        (&mut Transform, &Player, &NumPoints),
+        (With<PlayerControl>, Without<Camera3d>),
+    >,
+    mut cameras_query: Query<(&mut Transform, &Player), (With<Camera3d>, Without<PlayerControl>)>,
+    mut message: MessageReader<RoundEnd>,
+) {
+    for _ in message.read() {
+        // Get the score to place the ball
+        let mut total_score: u8 = 0;
+        // Reset the rackets and cameras positions
+        for (mut camera, camera_id) in &mut cameras_query {
+            for (mut player, player_id, num_points) in &mut players_query {
+                if player_id.0 == camera_id.0 {
+                    match camera_id.0 {
+                        1 => {
+                            player.translation = PLAYER1_START_POS;
+                            camera.translation = PLAYER1_CAMERA_POS;
+                            camera.look_at(PLAYER1_CAMERA_POS, Vec3::Y);
+                            total_score += num_points.0;
+                        }
+                        2 => {
+                            player.translation = PLAYER2_START_POS;
+                            camera.translation = PLAYER2_CAMERA_POS;
+                            camera.look_at(PLAYER2_CAMERA_POS, Vec3::Y);
+                            total_score += num_points.0;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let ball_pos = if total_score % 2 == 0 {
+            BALL_START_POS_PAIR_ROUND
+        } else {
+            BALL_START_POS_ODD_ROUND
+        };
+        // Spawn the Ball
+        commands.spawn((
+            Mesh3d(meshes.add(Capsule3d::new(0.5, 0.))),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                ..Default::default()
+            })),
+            Transform::from_xyz(ball_pos.x, ball_pos.y, ball_pos.z)
+                .with_scale(Vec3::new(0.5, 0.5, 0.5)),
+            Speed {
+                x: BALL_START_VEL.x,
+                y: BALL_START_VEL.y,
+                z: BALL_START_VEL.z,
+            },
+            Fall,
+            Dynamic,
+            Collision,
+            ActivePlayer(0),
+            NumExchanges(0),
+            NumBounces {
+                player1: 0,
+                player2: 0,
+                net: 0,
+                ground: 0,
+            },
+            EndRound(false),
+        ));
     }
 }
 
@@ -595,19 +664,46 @@ pub struct UI;
 
 impl Plugin for UI {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, show_scores);
+        app.add_systems(Startup, ui_setup);
+        app.add_systems(Update, update_scores);
     }
 }
 
-fn show_scores(
+fn ui_setup(mut commands: Commands, assets: Res<AssetServer>) {
+    //commands.spawn(Camera2d);
+    commands.spawn(scoreboard("0 | 0".to_string()));
+}
+
+fn update_scores(
     time: Res<Time>,
     mut timer: ResMut<RulesTimer>,
     players_query: Query<(&Player, &NumPoints)>,
+    mut scoreboard_query: Query<&mut Text>,
 ) {
     if timer.0.tick(time.delta()).just_finished() {
+        let mut player1_score: u8 = 0;
+        let mut player2_score: u8 = 0;
         for (player, num_points) in &players_query {
-            println!("Player {} score: {} |", player.0, num_points.0);
+            match player.0 {
+                1 => player1_score = num_points.0.clone(),
+                2 => player2_score = num_points.0.clone(),
+                _ => {}
+            }
         }
-        println!("\n")
+        for mut scoreboard_text in &mut scoreboard_query {
+            **scoreboard_text = format!("{player1_score} | {player2_score}");
+        }
     }
+}
+
+fn scoreboard(text: String) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont {
+            font_size: 60.0,
+            ..default()
+        },
+        TextColor(Color::srgb(0.9, 0.9, 0.9)),
+        TextShadow::default(),
+    )
 }
