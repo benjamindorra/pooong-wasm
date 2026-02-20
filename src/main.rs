@@ -537,19 +537,26 @@ fn modify_points(
                         winner = Some(2);
                     }
                 }
+                if active_player.0 == 2 {
+                    if num_bounces.player2 == 1 && num_bounces.player1 >= 1 {
+                        winner = Some(2);
+                    } else {
+                        winner = Some(1);
+                    }
+                }
             }
             if num_bounces.player1 >= 2 {
-                if active_player.0 == 2 && num_bounces.player2 >= 2 {
-                    winner = Some(1);
-                } else {
+                if active_player.0 == 2 && num_bounces.player2 == 1 {
                     winner = Some(2);
+                } else {
+                    winner = Some(1);
                 }
             }
             if num_bounces.player2 >= 2 {
-                if active_player.0 == 1 && num_bounces.player1 >= 2 {
-                    winner = Some(2);
-                } else {
+                if active_player.0 == 1 && num_bounces.player1 == 1 {
                     winner = Some(1);
+                } else {
+                    winner = Some(2);
                 }
             }
             match winner {
