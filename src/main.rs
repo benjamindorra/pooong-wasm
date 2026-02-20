@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use bevy::{light::PointLight, pbr::StandardMaterial, prelude::*};
 
 #[derive(Resource)]
@@ -7,6 +5,9 @@ struct PhysicsTimer(Timer);
 
 #[derive(Resource)]
 struct RulesTimer(Timer);
+
+#[derive(Resource)]
+struct CurrentPlayer(u8);
 
 #[derive(Component)]
 struct Speed {
@@ -91,6 +92,7 @@ fn main() {
             PHYSICS_DELTA,
             TimerMode::Repeating,
         )))
+        .insert_resource(CurrentPlayer(1))
         .add_plugins(DefaultPlugins)
         .add_plugins(Physics)
         .add_plugins(Rules)
@@ -175,6 +177,7 @@ fn setup(
         },
         Collision,
         Player(2),
+        PlayerControl,
         ApplyRule(Rule::ChangeActivePlayer),
         NumPoints(0),
     ));
@@ -216,9 +219,13 @@ fn setup(
 
 fn player_control(
     keyboard_input: Res<ButtonInput<KeyCode>>,
-    mut query: Query<&mut Speed, With<PlayerControl>>,
+    current_player: Res<CurrentPlayer>,
+    mut query: Query<(&mut Speed, &Player), With<PlayerControl>>,
 ) {
-    for mut speed in &mut query {
+    for (mut speed, player_id) in &mut query {
+        if player_id.0 != current_player.0 {
+            continue;
+        }
         if keyboard_input.pressed(KeyCode::KeyA) {
             speed.x = -10.;
         }
@@ -608,31 +615,31 @@ fn round_starter(
     mut cameras_query: Query<(&mut Transform, &Player), (With<Camera3d>, Without<PlayerControl>)>,
     mut message: MessageReader<RoundEnd>,
 ) {
+    let mut total_score: u8 = 0;
     for _ in message.read() {
         // Get the score to place the ball
-        let mut total_score: u8 = 0;
         // Reset the rackets and cameras positions
         for (mut camera, camera_id) in &mut cameras_query {
             for (mut player, player_id, num_points) in &mut players_query {
+                total_score += num_points.0;
                 if player_id.0 == camera_id.0 {
                     match camera_id.0 {
                         1 => {
                             player.translation = PLAYER1_START_POS;
                             camera.translation = PLAYER1_CAMERA_POS;
                             camera.look_at(PLAYER1_CAMERA_POS, Vec3::Y);
-                            total_score += num_points.0;
                         }
                         2 => {
                             player.translation = PLAYER2_START_POS;
                             camera.translation = PLAYER2_CAMERA_POS;
                             camera.look_at(PLAYER2_CAMERA_POS, Vec3::Y);
-                            total_score += num_points.0;
                         }
                         _ => {}
                     }
                 }
             }
         }
+        println!("{total_score}");
         let ball_pos = if total_score % 2 == 0 {
             BALL_START_POS_PAIR_ROUND
         } else {
