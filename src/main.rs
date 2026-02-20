@@ -78,13 +78,13 @@ const PHYSICS_DELTA: f32 = 1. / 60.;
 const RULES_DELTA: f32 = 1. / 60.;
 const GRAVITY_ACCEL: f32 = 9.8;
 const COLLISION_MIN_DIST: f32 = 0.5;
-const PLAYER1_START_POS: Vec3 = Vec3::new(0., 0., 5.);
-const PLAYER2_START_POS: Vec3 = Vec3::new(0., 0., -5.);
-const BALL_START_POS_PAIR_ROUND: Vec3 = Vec3::new(0., 2., 3.);
-const BALL_START_POS_ODD_ROUND: Vec3 = Vec3::new(0., 2., -3.);
+const PLAYER1_START_POS: Vec3 = Vec3::new(0., 2., 10.);
+const PLAYER2_START_POS: Vec3 = Vec3::new(0., 2., -10.);
+const BALL_START_POS_PAIR_ROUND: Vec3 = Vec3::new(0., 2., 7.);
+const BALL_START_POS_ODD_ROUND: Vec3 = Vec3::new(0., 2., -7.);
 const BALL_START_VEL: Vec3 = Vec3::new(0., 0., 0.);
-const PLAYER1_CAMERA_POS: Vec3 = Vec3::new(0., 3., 12.);
-const PLAYER2_CAMERA_POS: Vec3 = Vec3::new(0., 3., -12.);
+const PLAYER1_CAMERA_POS: Vec3 = Vec3::new(0., 7., 25.);
+const PLAYER2_CAMERA_POS: Vec3 = Vec3::new(0., 7., -25.);
 
 fn main() {
     App::new()
@@ -110,7 +110,7 @@ fn setup(
     // Player1 camera
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(0., 3., 12.).looking_at(Vec3::new(0., 0., 5.), Vec3::Y),
+        Transform::from_translation(PLAYER1_CAMERA_POS).looking_at(PLAYER1_START_POS, Vec3::Y),
         Player(1),
         Speed {
             x: 0.,
@@ -163,24 +163,6 @@ fn setup(
         Collision,
         ApplyRule(Rule::AddBounceNet),
     ));
-    // Player2 simulacrum
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::default())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            ..Default::default()
-        })),
-        Transform::from_xyz(0., 0., -10.).with_scale(Vec3::new(5., 10., 1.)),
-        Speed {
-            x: 0.,
-            y: 0.,
-            z: 0.,
-        },
-        Collision,
-        Player(2),
-        PlayerControl,
-        ApplyRule(Rule::ChangeActivePlayer),
-        NumPoints(0),
-    ));
     // Floor
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::default())),
@@ -202,7 +184,7 @@ fn setup(
         MeshMaterial3d(materials.add(StandardMaterial {
             ..Default::default()
         })),
-        Transform::from_xyz(0., 0., 5.).with_scale(Vec3::new(1., 2., 1.)),
+        Transform::from_translation(PLAYER1_START_POS).with_scale(Vec3::new(2., 2., 0.5)),
         Speed {
             x: 0.,
             y: 0.,
@@ -214,6 +196,25 @@ fn setup(
         ApplyRule(Rule::ChangeActivePlayer),
         NumPoints(0),
     ));
+    // Player2 simulacrum
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::default())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            ..Default::default()
+        })),
+        Transform::from_translation(PLAYER2_START_POS).with_scale(Vec3::new(2., 2., 0.5)),
+        Speed {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+        },
+        Collision,
+        Player(2),
+        PlayerControl,
+        ApplyRule(Rule::ChangeActivePlayer),
+        NumPoints(0),
+    ));
+    // Light
     commands.spawn((PointLight { ..default() }, Transform::from_xyz(2., 2., 1.)));
 }
 
@@ -651,8 +652,7 @@ fn round_starter(
             MeshMaterial3d(materials.add(StandardMaterial {
                 ..Default::default()
             })),
-            Transform::from_xyz(ball_pos.x, ball_pos.y, ball_pos.z)
-                .with_scale(Vec3::new(0.5, 0.5, 0.5)),
+            Transform::from_translation(ball_pos).with_scale(Vec3::new(0.5, 0.5, 0.5)),
             Speed {
                 x: BALL_START_VEL.x,
                 y: BALL_START_VEL.y,
