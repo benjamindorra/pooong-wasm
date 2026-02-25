@@ -1,4 +1,7 @@
+use bevy::platform::collections::HashMap;
 use bevy::{light::PointLight, pbr::StandardMaterial, prelude::*};
+use bevy_ggrs::*;
+use bevy_matchbox::prelude::*;
 
 #[derive(Resource)]
 struct PhysicsTimer(Timer);
@@ -6,10 +9,7 @@ struct PhysicsTimer(Timer);
 #[derive(Resource)]
 struct RulesTimer(Timer);
 
-#[derive(Resource)]
-struct CurrentPlayer(u8);
-
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct Speed {
     x: f32,
     y: f32,
@@ -26,7 +26,7 @@ struct Collision;
 struct PlayerControl;
 
 #[derive(Component)]
-struct Player(u8);
+struct Player(usize);
 
 #[derive(Component)]
 struct Dynamic;
@@ -83,8 +83,27 @@ const PLAYER2_START_POS: Vec3 = Vec3::new(0., 2., -10.);
 const BALL_START_POS_PAIR_ROUND: Vec3 = Vec3::new(0., 2., 7.);
 const BALL_START_POS_ODD_ROUND: Vec3 = Vec3::new(0., 2., -7.);
 const BALL_START_VEL: Vec3 = Vec3::new(0., 0., 0.);
-const PLAYER1_CAMERA_POS: Vec3 = Vec3::new(0., 7., 25.);
-const PLAYER2_CAMERA_POS: Vec3 = Vec3::new(0., 7., -25.);
+const PLAYER1_CAMERA_POS: Vec3 = Vec3::new(-3., 9., 25.);
+const PLAYER2_CAMERA_POS: Vec3 = Vec3::new(3., 9., -25.);
+
+// The first generic parameter, u8, is the input type: 4-directions + fire fits
+// easily in a single byte
+// The second parameter is the address type of peers: Matchbox' WebRtcSocket
+// addresses are called `PeerId`s
+type Config = bevy_ggrs::GgrsConfig<u8, PeerId>;
+
+const INPUT_UP: u8 = 1 << 0;
+const INPUT_DOWN: u8 = 1 << 1;
+const INPUT_LEFT: u8 = 1 << 2;
+const INPUT_RIGHT: u8 = 1 << 3;
+const INPUT_FORWARD: u8 = 1 << 4;
+const INPUT_BACKWARD: u8 = 1 << 5;
+
+#[derive(States, Debug, Clone, PartialEq, Eq, Hash)]
+enum GameState {
+    StartMenu,
+    Game,
+}
 
 fn main() {
     App::new()
@@ -92,36 +111,118 @@ fn main() {
             PHYSICS_DELTA,
             TimerMode::Repeating,
         )))
-        .insert_resource(CurrentPlayer(1))
         .add_plugins(DefaultPlugins)
+        .insert_state(GameState::StartMenu)
         .add_plugins(Physics)
         .add_plugins(Rules)
         .add_plugins(UI)
-        .add_systems(Startup, setup)
-        .add_systems(Update, player_control)
+        .add_plugins(GgrsPlugin::<Config>::default())
+        .rollback_component_with_clone::<Transform>()
+        .rollback_component_with_clone::<Speed>()
+        .add_systems(ReadInputs, player_control) //.run_if(in_state(GameState::Game)))
+        .add_systems(
+            GgrsSchedule,
+            player_movement, //.run_if(in_state(GameState::Game)),
+        )
+        .add_systems(Startup, start_matchbox_socket)
+        .add_systems(OnEnter(GameState::Game), setup_ping_pong_scene)
+        .add_systems(
+            Update,
+            setup_start_menu.run_if(in_state(GameState::StartMenu)),
+        )
+        .add_systems(Update, wait_for_players)
         .run();
 }
 
-fn setup(
+fn setup_start_menu(
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    mut next_state: ResMut<NextState<GameState>>,
+) {
+    if keyboard_input.pressed(KeyCode::Escape) {
+        next_state.set(GameState::Game);
+    }
+}
+
+/// From https://johanhelsing.studio/posts/extreme-bevy
+fn start_matchbox_socket(mut commands: Commands) {
+    let room_url = "ws://127.0.0.1:3536/pooong?next=2";
+    info!("connecting to matchbox server: {room_url}");
+    commands.insert_resource(MatchboxSocket::new_unreliable(room_url));
+}
+
+fn wait_for_players(mut socket: ResMut<MatchboxSocket>, mut commands: Commands) {
+    if socket.get_channel(0).is_err() {
+        return; // we've already started
+    }
+
+    // Check for new connections
+    socket.update_peers();
+    let players = socket.players();
+
+    let num_players = 2;
+    if players.len() < num_players {
+        return; // wait for more players
+    }
+
+    info!("All peers have joined, going in-game");
+
+    // create a GGRS P2P session
+    let mut session_builder = ggrs::SessionBuilder::<Config>::new()
+        .with_num_players(num_players)
+        .with_input_delay(2);
+
+    for (i, player) in players.into_iter().enumerate() {
+        session_builder = session_builder
+            .add_player(player, i)
+            .expect("failed to add player");
+    }
+
+    // move the channel out of the socket (required because GGRS takes ownership of it)
+    let channel = socket.take_channel(0).unwrap();
+
+    // start the GGRS session
+    let ggrs_session = session_builder
+        .start_p2p_session(channel)
+        .expect("failed to start session");
+
+    commands.insert_resource(bevy_ggrs::Session::P2P(ggrs_session));
+}
+
+fn setup_ping_pong_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    local_players: Res<LocalPlayers>,
 ) {
-    // Player1 camera
-    commands.spawn((
-        Camera3d::default(),
-        Transform::from_translation(PLAYER1_CAMERA_POS).looking_at(PLAYER1_START_POS, Vec3::Y),
-        Player(1),
-        Speed {
-            x: 0.,
-            y: 0.,
-            z: 0.,
-        },
-    ));
+    for handle in &local_players.0 {
+        let start_pos = if *handle == 0 {
+            PLAYER1_CAMERA_POS
+        } else {
+            PLAYER2_CAMERA_POS
+        };
+        let look_pos = if *handle == 0 {
+            PLAYER1_START_POS
+        } else {
+            PLAYER2_START_POS
+        };
+        // player camera
+        commands.spawn((
+            Camera3d::default(),
+            Transform::from_translation(start_pos).looking_at(look_pos, Vec3::Y),
+            Player(*handle),
+            Speed {
+                x: 0.,
+                y: 0.,
+                z: 0.,
+            },
+        ));
+    }
+
     // Table Player 1 side
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::default())),
         MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0., 0., 1.),
             ..Default::default()
         })),
         Transform::from_xyz(0., -1., 5.).with_scale(Vec3::new(10., 1., 10.)),
@@ -137,6 +238,7 @@ fn setup(
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::default())),
         MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(1., 0., 0.),
             ..Default::default()
         })),
         Transform::from_xyz(0., -1., -5.).with_scale(Vec3::new(10., 1., 10.)),
@@ -154,7 +256,7 @@ fn setup(
         MeshMaterial3d(materials.add(StandardMaterial {
             ..Default::default()
         })),
-        Transform::from_xyz(0., 0., -0.5).with_scale(Vec3::new(10., 1., 1.)),
+        Transform::from_xyz(0., 0., 0.).with_scale(Vec3::new(10., 1., 1.)),
         Speed {
             x: 0.,
             y: 0.,
@@ -179,89 +281,119 @@ fn setup(
         ApplyRule(Rule::GroundCollision),
     ));
     // Player racket
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::default())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            ..Default::default()
-        })),
-        Transform::from_translation(PLAYER1_START_POS).with_scale(Vec3::new(2., 2., 0.5)),
-        Speed {
-            x: 0.,
-            y: 0.,
-            z: 0.,
-        },
-        Collision,
-        PlayerControl,
-        Player(1),
-        ApplyRule(Rule::ChangeActivePlayer),
-        NumPoints(0),
-    ));
-    // Player2 simulacrum
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::default())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            ..Default::default()
-        })),
-        Transform::from_translation(PLAYER2_START_POS).with_scale(Vec3::new(2., 2., 0.5)),
-        Speed {
-            x: 0.,
-            y: 0.,
-            z: 0.,
-        },
-        Collision,
-        Player(2),
-        PlayerControl,
-        ApplyRule(Rule::ChangeActivePlayer),
-        NumPoints(0),
-    ));
+    commands
+        .spawn((
+            Mesh3d(meshes.add(Cuboid::default())),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::srgb(0., 0., 1.),
+                ..Default::default()
+            })),
+            Transform::from_translation(PLAYER1_START_POS).with_scale(Vec3::new(2., 2., 0.5)),
+            Speed {
+                x: 0.,
+                y: 0.,
+                z: 0.,
+            },
+            Collision,
+            PlayerControl,
+            Player(0),
+            ApplyRule(Rule::ChangeActivePlayer),
+            NumPoints(0),
+        ))
+        .add_rollback();
+    // Player2 racket
+    commands
+        .spawn((
+            Mesh3d(meshes.add(Cuboid::default())),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::srgb(1., 0., 0.),
+                ..Default::default()
+            })),
+            Transform::from_translation(PLAYER2_START_POS).with_scale(Vec3::new(2., 2., 0.5)),
+            Speed {
+                x: 0.,
+                y: 0.,
+                z: 0.,
+            },
+            Collision,
+            Player(1),
+            PlayerControl,
+            ApplyRule(Rule::ChangeActivePlayer),
+            NumPoints(0),
+        ))
+        .add_rollback();
     // Light
     commands.spawn((PointLight { ..default() }, Transform::from_xyz(2., 2., 1.)));
 }
 
 fn player_control(
     keyboard_input: Res<ButtonInput<KeyCode>>,
-    current_player: Res<CurrentPlayer>,
-    mut query: Query<(&mut Speed, &Player), With<PlayerControl>>,
+    local_players: Res<LocalPlayers>,
+    mut commands: Commands,
 ) {
-    for (mut speed, player_id) in &mut query {
-        if player_id.0 != current_player.0 {
-            continue;
-        }
+    let mut local_inputs = HashMap::new();
+
+    for handle in &local_players.0 {
+        let mut input: u8 = 0;
+
         if keyboard_input.pressed(KeyCode::KeyA) {
-            speed.x = -10.;
+            input = INPUT_LEFT;
         }
 
         if keyboard_input.pressed(KeyCode::KeyD) {
-            speed.x = 10.;
+            input = INPUT_RIGHT;
         }
 
         if keyboard_input.pressed(KeyCode::KeyW) {
-            speed.z = -10.;
+            input = INPUT_FORWARD;
         }
 
         if keyboard_input.pressed(KeyCode::KeyS) {
-            speed.z = 10.;
+            input = INPUT_BACKWARD;
         }
 
         if keyboard_input.pressed(KeyCode::Space) {
-            speed.y = 10.;
+            input = INPUT_UP;
         }
 
         if keyboard_input.pressed(KeyCode::ControlLeft) {
-            speed.y = -10.;
+            input = INPUT_DOWN;
         }
 
-        if keyboard_input.any_just_released([
-            KeyCode::KeyD,
-            KeyCode::KeyA,
-            KeyCode::KeyW,
-            KeyCode::KeyS,
-            KeyCode::Space,
-            KeyCode::ControlLeft,
-        ]) {
-            speed.x = 0.;
-            speed.z = 0.;
+        local_inputs.insert(*handle, input);
+    }
+    commands.insert_resource(LocalInputs::<Config>(local_inputs));
+}
+
+fn player_movement(
+    inputs: Res<PlayerInputs<Config>>,
+    mut players_query: Query<(&mut Speed, &Player), With<Player>>,
+) {
+    for (mut speed, player_id) in &mut players_query {
+        let (input, _) = inputs[player_id.0];
+
+        if input & INPUT_UP != 0 {
+            speed.y = 10.;
+        } else if input & INPUT_DOWN != 0 {
+            speed.y = -10.;
+        } else {
             speed.y = 0.;
+        }
+
+        if input & INPUT_RIGHT != 0 {
+            speed.x = 10.;
+        } else if input & INPUT_LEFT != 0 {
+            speed.x = -10.;
+        } else {
+            speed.x = 0.;
+        }
+
+        if input & INPUT_BACKWARD != 0 {
+            speed.z = 10.;
+        } else if input & INPUT_FORWARD != 0 {
+            speed.z = -10.;
+        } else {
+            speed.z = 0.;
         }
     }
 }
@@ -270,9 +402,14 @@ pub struct Physics;
 
 impl Plugin for Physics {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, gravity);
-        app.add_systems(Update, bounce);
-        app.add_systems(Update, (apply_speed, camera_follow).chain());
+        app.add_systems(Update, gravity.run_if(in_state(GameState::Game)));
+        app.add_systems(Update, bounce.run_if(in_state(GameState::Game)));
+        app.add_systems(
+            Update,
+            (apply_speed, camera_follow)
+                .chain()
+                .run_if(in_state(GameState::Game)),
+        );
     }
 }
 
@@ -419,9 +556,9 @@ fn bounce(
                                 }
                             }
                         }
-                        speed.x += obstacle_speed.x;
-                        speed.y += obstacle_speed.y;
-                        speed.z += obstacle_speed.z;
+                        speed.x += obstacle_speed.x / 2.;
+                        speed.y += obstacle_speed.y / 2.;
+                        speed.z += obstacle_speed.z / 2.;
                     }
                 }
             }
@@ -467,16 +604,14 @@ impl Plugin for Rules {
         )));
         app.add_message::<RoundStart>();
         app.add_message::<RoundEnd>();
-        app.add_systems(Startup, init_scores);
+        app.add_systems(Startup, init_scores.run_if(in_state(GameState::Game)));
         app.add_systems(
             Update,
-            (collision_rules, modify_points, round_ender, round_starter).chain(),
+            (collision_rules, modify_points, round_ender, round_starter)
+                .chain()
+                .run_if(in_state(GameState::Game)),
         );
         app.world_mut().write_message(RoundEnd);
-        //app.add_systems(Update, round_starter.run(On<RoundEndEvent>));
-        //app.add_observer(|_: On<RoundEndEvent>, app: &mut App| {
-        //    app.add_systems(Startup, round_starter); //_if(once_after_delay(Duration::from_secs(3)));
-        //});
     }
 }
 
@@ -531,40 +666,40 @@ fn modify_points(
         (&NumBounces, &ActivePlayer, &mut EndRound),
         (With<Collision>, With<Dynamic>, Without<ApplyRule>),
     >,
-    mut players_query: Query<(&Player, &mut NumPoints)>,
+    mut players_query: Query<(&Player, &mut NumPoints), With<PlayerControl>>,
 ) {
     // Initialize winner as None
-    let mut winner: Option<u8> = None;
+    let mut winner: Option<usize> = None;
     if timer.0.tick(time.delta()).just_finished() {
         for (num_bounces, active_player, mut end_round) in &mut ball_query {
             if num_bounces.ground >= 1 {
-                if active_player.0 == 1 {
+                if active_player.0 == 0 {
                     if num_bounces.player1 == 1 && num_bounces.player2 >= 1 {
-                        winner = Some(1);
+                        winner = Some(0);
                     } else {
-                        winner = Some(2);
+                        winner = Some(1);
                     }
                 }
-                if active_player.0 == 2 {
+                if active_player.0 == 1 {
                     if num_bounces.player2 == 1 && num_bounces.player1 >= 1 {
-                        winner = Some(2);
-                    } else {
                         winner = Some(1);
+                    } else {
+                        winner = Some(0);
                     }
                 }
             }
             if num_bounces.player1 >= 2 {
-                if active_player.0 == 2 && num_bounces.player2 == 1 {
-                    winner = Some(2);
-                } else {
+                if active_player.0 == 1 && num_bounces.player2 == 1 {
                     winner = Some(1);
+                } else {
+                    winner = Some(0);
                 }
             }
             if num_bounces.player2 >= 2 {
-                if active_player.0 == 1 && num_bounces.player1 == 1 {
-                    winner = Some(1);
+                if active_player.0 == 0 && num_bounces.player1 == 1 {
+                    winner = Some(0);
                 } else {
-                    winner = Some(2);
+                    winner = Some(1);
                 }
             }
             match winner {
@@ -577,7 +712,7 @@ fn modify_points(
         // Also notify to end the current round
         match winner {
             Some(player_wins_round) => {
-                for (player, mut num_points) in players_query {
+                for (player, mut num_points) in &mut players_query {
                     if player.0 == player_wins_round {
                         num_points.0 += 1;
                     }
@@ -640,7 +775,6 @@ fn round_starter(
                 }
             }
         }
-        println!("{total_score}");
         let ball_pos = if total_score % 2 == 0 {
             BALL_START_POS_PAIR_ROUND
         } else {
@@ -678,12 +812,12 @@ pub struct UI;
 
 impl Plugin for UI {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, ui_setup);
-        app.add_systems(Update, update_scores);
+        app.add_systems(Startup, ui_setup.run_if(in_state(GameState::Game)));
+        app.add_systems(Update, update_scores.run_if(in_state(GameState::Game)));
     }
 }
 
-fn ui_setup(mut commands: Commands, assets: Res<AssetServer>) {
+fn ui_setup(mut commands: Commands) {
     //commands.spawn(Camera2d);
     commands.spawn(scoreboard("0 | 0".to_string()));
 }
@@ -699,8 +833,8 @@ fn update_scores(
         let mut player2_score: u8 = 0;
         for (player, num_points) in &players_query {
             match player.0 {
-                1 => player1_score = num_points.0.clone(),
-                2 => player2_score = num_points.0.clone(),
+                0 => player1_score = num_points.0.clone(),
+                1 => player2_score = num_points.0.clone(),
                 _ => {}
             }
         }

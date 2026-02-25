@@ -4,8 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = { version = "0.18.0", features = ["dynamic_linking"] }
+bevy = { version = "0.18.0"}
+bevy_ggrs = "0.20.0"
+bevy_matchbox = { version = "0.14", features = ["ggrs"] }
 log = { version = "*", features = ["max_level_debug", "release_max_level_warn"] }
+
+# https://stackoverflow.com/questions/69428144/can-i-activate-a-dependencys-feature-only-for-debug-profile
+# Simple way to get optional static linking for deployment
+[features]
+default = ["bevy/dynamic_linking"]
 
 # Enable a small amount of optimization in the dev profile.
 [profile.dev]
