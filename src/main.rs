@@ -119,11 +119,8 @@ fn main() {
         .add_plugins(GgrsPlugin::<Config>::default())
         .rollback_component_with_clone::<Transform>()
         .rollback_component_with_clone::<Speed>()
-        .add_systems(ReadInputs, player_control) //.run_if(in_state(GameState::Game)))
-        .add_systems(
-            GgrsSchedule,
-            player_movement, //.run_if(in_state(GameState::Game)),
-        )
+        .add_systems(ReadInputs, player_control)
+        .add_systems(GgrsSchedule, player_movement)
         .add_systems(Startup, start_matchbox_socket)
         .add_systems(OnEnter(GameState::Game), setup_ping_pong_scene)
         .add_systems(
@@ -604,15 +601,19 @@ impl Plugin for Rules {
         )));
         app.add_message::<RoundStart>();
         app.add_message::<RoundEnd>();
-        app.add_systems(Startup, init_scores.run_if(in_state(GameState::Game)));
+        app.add_systems(OnEnter(GameState::Game), start_game);
         app.add_systems(
             Update,
             (collision_rules, modify_points, round_ender, round_starter)
                 .chain()
                 .run_if(in_state(GameState::Game)),
         );
-        app.world_mut().write_message(RoundEnd);
     }
+}
+
+fn start_game(player_object_query: Query<&mut NumPoints>, mut message: MessageWriter<RoundStart>) {
+    init_scores(player_object_query);
+    message.write(RoundStart);
 }
 
 fn init_scores(player_object_query: Query<&mut NumPoints>) {
@@ -728,13 +729,13 @@ fn round_ender(
     mut timer: ResMut<RulesTimer>,
     mut commands: Commands,
     ball_query: Query<(Entity, &EndRound), (With<Collision>, With<Dynamic>)>,
-    mut message: MessageWriter<RoundEnd>,
+    mut message: MessageWriter<RoundStart>,
 ) {
     if timer.0.tick(time.delta()).just_finished() {
         for (entity, end_round) in ball_query {
             if end_round.0 {
                 commands.entity(entity).despawn();
-                message.write(RoundEnd);
+                message.write(RoundStart);
             }
         }
     }
@@ -749,7 +750,7 @@ fn round_starter(
         (With<PlayerControl>, Without<Camera3d>),
     >,
     mut cameras_query: Query<(&mut Transform, &Player), (With<Camera3d>, Without<PlayerControl>)>,
-    mut message: MessageReader<RoundEnd>,
+    mut message: MessageReader<RoundStart>,
 ) {
     let mut total_score: u8 = 0;
     for _ in message.read() {
@@ -812,13 +813,12 @@ pub struct UI;
 
 impl Plugin for UI {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, ui_setup.run_if(in_state(GameState::Game)));
+        app.add_systems(OnEnter(GameState::Game), ui_setup);
         app.add_systems(Update, update_scores.run_if(in_state(GameState::Game)));
     }
 }
 
 fn ui_setup(mut commands: Commands) {
-    //commands.spawn(Camera2d);
     commands.spawn(scoreboard("0 | 0".to_string()));
 }
 
