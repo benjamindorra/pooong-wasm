@@ -74,6 +74,11 @@ struct RoundEnd;
 #[derive(Message)]
 struct RoundStart;
 
+#[derive(EntityEvent)]
+struct BallMoved {
+    entity: Entity,
+}
+
 const PHYSICS_DELTA: f32 = 1. / 60.;
 const RULES_DELTA: f32 = 1. / 60.;
 const GRAVITY_ACCEL: f32 = 9.8;
@@ -407,7 +412,13 @@ impl Plugin for Physics {
                 .chain()
                 .run_if(in_state(GameState::Game)),
         );
+        app.add_observer(on_ball_movement_make_fall);
     }
+}
+
+// Add gravity to the ball after it is first pushed
+fn on_ball_movement_make_fall(event: On<BallMoved>, mut commands: Commands) {
+    commands.entity(event.entity).insert(Fall);
 }
 
 fn gravity(
@@ -506,6 +517,7 @@ fn bounce(
     >,
     obstacle_query: Query<(&Speed, &Transform, Entity), (With<Collision>, Without<Dynamic>)>,
     mut timer: ResMut<PhysicsTimer>,
+    mut commands: Commands,
 ) {
     if timer.0.tick(time.delta()).just_finished() {
         for (mut speed, mut object, object_id) in &mut dynamic_query {
@@ -515,6 +527,10 @@ fn bounce(
                         check_collision(&object, &obstacle, COLLISION_MIN_DIST, true);
                     let objects_distances = objects_distances.unwrap();
                     if are_colliding {
+                        // Add Fall parameter at the start of the round when object is immobile
+                        if speed.x == 0. && speed.y == 0. && speed.z == 0. {
+                            commands.trigger(BallMoved { entity: object_id });
+                        }
                         match intersecting_axis_3d(
                             objects_distances.x_bounds_dist,
                             objects_distances.y_bounds_dist,
@@ -553,6 +569,8 @@ fn bounce(
                                 }
                             }
                         }
+                        // Add a portion of the obstacle speed to the object
+                        // TODO: make this dependent on a bounciness parameter
                         speed.x += obstacle_speed.x / 2.;
                         speed.y += obstacle_speed.y / 2.;
                         speed.z += obstacle_speed.z / 2.;
@@ -793,7 +811,6 @@ fn round_starter(
                 y: BALL_START_VEL.y,
                 z: BALL_START_VEL.z,
             },
-            Fall,
             Dynamic,
             Collision,
             ActivePlayer(0),
