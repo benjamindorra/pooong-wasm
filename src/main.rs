@@ -3,10 +3,10 @@ use bevy::{light::PointLight, pbr::StandardMaterial, prelude::*};
 use bevy_ggrs::*;
 use bevy_matchbox::prelude::*;
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 struct PhysicsTimer(Timer);
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 struct RulesTimer(Timer);
 
 #[derive(Component, Clone)]
@@ -25,7 +25,7 @@ struct Collision;
 #[derive(Component)]
 struct PlayerControl;
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 struct Player(usize);
 
 #[derive(Component)]
@@ -118,14 +118,14 @@ fn main() {
         )))
         .add_plugins(DefaultPlugins)
         .insert_state(GameState::StartMenu)
-        .add_plugins(Physics)
         .add_plugins(Rules)
         .add_plugins(UI)
         .add_plugins(GgrsPlugin::<Config>::default())
         .rollback_component_with_clone::<Transform>()
         .rollback_component_with_clone::<Speed>()
+        .rollback_component_with_copy::<Player>()
         .add_systems(ReadInputs, player_control)
-        .add_systems(GgrsSchedule, player_movement)
+        .add_plugins(Physics)
         .add_systems(Startup, start_matchbox_socket)
         .add_systems(OnEnter(GameState::Game), setup_ping_pong_scene)
         .add_systems(
@@ -397,6 +397,12 @@ fn player_movement(
         } else {
             speed.z = 0.;
         }
+
+        // Correct for the opposite orientation of player 1
+        if player_id.0 == 1 {
+            speed.x = -speed.x;
+            speed.z = -speed.z;
+        }
     }
 }
 
@@ -404,12 +410,15 @@ pub struct Physics;
 
 impl Plugin for Physics {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, gravity.run_if(in_state(GameState::Game)));
-        app.add_systems(Update, bounce.run_if(in_state(GameState::Game)));
         app.add_systems(
-            Update,
-            (apply_speed, camera_follow)
-                .chain()
+            GgrsSchedule,
+            (
+                player_movement,
+                gravity.after(player_movement),
+                bounce.after(gravity),
+                apply_speed.after(bounce),
+                camera_follow.after(apply_speed),
+            )
                 .run_if(in_state(GameState::Game)),
         );
         app.add_observer(on_ball_movement_make_fall);
@@ -660,8 +669,8 @@ fn collision_rules(
                 if check_collision(ball, rule_object, COLLISION_MIN_DIST, false).0 {
                     match apply_rule.0 {
                         Rule::ChangeActivePlayer => {
-                            // Switch player between 1 and 2
-                            active_player.0 = (active_player.0 + 1) % 2 + 1;
+                            // Switch player between 0 and 1
+                            active_player.0 = (active_player.0 + 1) % 2;
                             num_bounces.player1 = 0;
                             num_bounces.player2 = 0;
                             num_bounces.net = 0;
@@ -774,18 +783,27 @@ fn round_starter(
     for _ in message.read() {
         // Get the score to place the ball
         // Reset the rackets and cameras positions
-        for (mut camera, camera_id) in &mut cameras_query {
-            for (mut player, player_id, num_points) in &mut players_query {
+        for (mut player, player_id, num_points) in &mut players_query {
+            for (mut camera, camera_id) in &mut cameras_query {
                 total_score += num_points.0;
+                // Reset players positions
+                match player_id.0 {
+                    0 => {
+                        player.translation = PLAYER1_START_POS;
+                    }
+                    1 => {
+                        player.translation = PLAYER2_START_POS;
+                    }
+                    _ => {}
+                }
+                // Reset camera position
                 if player_id.0 == camera_id.0 {
                     match camera_id.0 {
-                        1 => {
-                            player.translation = PLAYER1_START_POS;
+                        0 => {
                             camera.translation = PLAYER1_CAMERA_POS;
                             camera.look_at(PLAYER1_CAMERA_POS, Vec3::Y);
                         }
-                        2 => {
-                            player.translation = PLAYER2_START_POS;
+                        1 => {
                             camera.translation = PLAYER2_CAMERA_POS;
                             camera.look_at(PLAYER2_CAMERA_POS, Vec3::Y);
                         }
@@ -831,7 +849,10 @@ pub struct UI;
 impl Plugin for UI {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(GameState::Game), ui_setup);
-        app.add_systems(Update, update_scores.run_if(in_state(GameState::Game)));
+        app.add_systems(
+            GgrsSchedule,
+            update_scores.run_if(in_state(GameState::Game)),
+        );
     }
 }
 
