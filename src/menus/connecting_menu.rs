@@ -1,21 +1,26 @@
-use crate::config::Config;
-use crate::ipc::GameState;
+use crate::ipc::*;
+use crate::menus::utils::*;
+use crate::{config::Config, ipc::GameState};
 use bevy::prelude::*;
 use bevy_ggrs::ggrs;
 use bevy_matchbox::prelude::*;
 
-pub fn setup_start_menu(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    mut next_state: ResMut<NextState<GameState>>,
-) {
-    if keyboard_input.pressed(KeyCode::Escape) {
-        next_state.set(GameState::Game);
-    }
+pub fn plugin(app: &mut App) {
+    app.add_systems(
+        OnEnter(GameState::ConnectingMenu),
+        (
+            clear_menu,
+            spawn_camera2d,
+            start_matchbox_socket,
+            wait_for_players,
+        )
+            .chain(),
+    );
 }
 
-/// From https://johanhelsing.studio/posts/extreme-bevy
-pub fn start_matchbox_socket(mut commands: Commands) {
-    let room_url = "ws://127.0.0.1:3536/pooong?next=2";
+// From https://johanhelsing.studio/posts/extreme-bevy
+pub fn start_matchbox_socket(mut commands: Commands, session_id: Res<SessionId>) {
+    let room_url = format!("ws://127.0.0.1:3536/{}?next=2", session_id.0);
     info!("connecting to matchbox server: {room_url}");
     commands.insert_resource(MatchboxSocket::new_unreliable(room_url));
 }
@@ -57,3 +62,7 @@ pub fn wait_for_players(mut socket: ResMut<MatchboxSocket>, mut commands: Comman
 
     commands.insert_resource(bevy_ggrs::Session::P2P(ggrs_session));
 }
+
+fn spawn_connecting_throbber() {}
+
+fn connecting_throbber() {}

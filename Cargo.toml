@@ -8,6 +8,7 @@ bevy = { version = "0.18.0"}
 bevy_ggrs = "0.20.0"
 bevy_matchbox = { version = "0.14", features = ["ggrs"] }
 log = { version = "*", features = ["max_level_debug", "release_max_level_warn"] }
+rand = "0.10.0"
 
 # https://stackoverflow.com/questions/69428144/can-i-activate-a-dependencys-feature-only-for-debug-profile
 # Simple way to get optional static linking for deployment

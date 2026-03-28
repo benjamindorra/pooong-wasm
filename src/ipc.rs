@@ -14,5 +14,10 @@ pub struct BallMoved {
 #[derive(States, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum GameState {
     StartMenu,
+    MultiplayerMenu,
+    ConnectingMenu,
     Game,
 }
+
+#[derive(Resource)]
+pub struct SessionId(pub String);
