@@ -9,8 +9,17 @@ rustflags = ["-C", "link-arg=-fuse-ld=lld",
 [unstable]
 codegen-backend = true
 
-[profile.dev]
-codegen-backend = "cranelift"
-
 [profile.dev.package."*"]
 codegen-backend = "llvm"
+
+# for Windows
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+
+# for WASM
+[target.wasm32-unknown-unknown]
+runner = "wasm-server-runner"
+
+# default to wasm build
+[build]
+target = "wasm32-unknown-unknown"

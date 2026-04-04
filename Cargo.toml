@@ -7,8 +7,10 @@ edition = "2024"
 bevy = { version = "0.18.0"}
 bevy_ggrs = "0.20.0"
 bevy_matchbox = { version = "0.14", features = ["ggrs"] }
+getrandom = {version = "0.4.2", features = ["wasm_js"]}
 log = { version = "*", features = ["max_level_debug", "release_max_level_warn"] }
 rand = "0.10.0"
+wasm-bindgen = "0.2.117"
 
 # https://stackoverflow.com/questions/69428144/can-i-activate-a-dependencys-feature-only-for-debug-profile
 # Simple way to get optional static linking for deployment
@@ -21,7 +23,7 @@ opt-level = 1
 
 # Enable a large amount of optimization in the dev profile for dependencies.
 [profile.dev.package."*"]
-opt-level = 3
+opt-level = 2
 
 # Enable more optimization in the release profile at the cost of compile time.
 [profile.release]

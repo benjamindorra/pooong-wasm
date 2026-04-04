@@ -34,12 +34,12 @@ fn menu_button(text: String) -> impl Bundle {
             ..default()
         },
         BorderColor::all(Color::srgb(1., 0., 0.)),
-        children![
+        /*children![
             Text::new(text),
             TextFont {
                 font_size: 40.0,
                 ..default()
             },
-        ],
+        ],*/
     )
 }

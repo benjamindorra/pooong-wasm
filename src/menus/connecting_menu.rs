@@ -8,13 +8,11 @@ use bevy_matchbox::prelude::*;
 pub fn plugin(app: &mut App) {
     app.add_systems(
         OnEnter(GameState::ConnectingMenu),
-        (
-            clear_menu,
-            spawn_camera2d,
-            start_matchbox_socket,
-            wait_for_players,
-        )
-            .chain(),
+        (clear_menu, spawn_camera2d, start_matchbox_socket).chain(),
+    );
+    app.add_systems(
+        Update,
+        wait_for_players.run_if(in_state(GameState::ConnectingMenu)),
     );
 }
 
@@ -25,7 +23,11 @@ pub fn start_matchbox_socket(mut commands: Commands, session_id: Res<SessionId>)
     commands.insert_resource(MatchboxSocket::new_unreliable(room_url));
 }
 
-pub fn wait_for_players(mut socket: ResMut<MatchboxSocket>, mut commands: Commands) {
+pub fn wait_for_players(
+    mut socket: ResMut<MatchboxSocket>,
+    mut commands: Commands,
+    mut next_state: ResMut<NextState<GameState>>,
+) {
     if socket.get_channel(0).is_err() {
         return; // we've already started
     }
@@ -61,6 +63,9 @@ pub fn wait_for_players(mut socket: ResMut<MatchboxSocket>, mut commands: Comman
         .expect("failed to start session");
 
     commands.insert_resource(bevy_ggrs::Session::P2P(ggrs_session));
+
+    //Switch to game
+    next_state.set(GameState::Game);
 }
 
 fn spawn_connecting_throbber() {}

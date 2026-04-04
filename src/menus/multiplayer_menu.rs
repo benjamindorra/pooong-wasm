@@ -14,11 +14,12 @@ pub fn plugin(app: &mut App) {
         )
             .chain(),
     );
-    let text = Alphanumeric.sample_string(&mut rand::rng(), 10);
+    //let text = Alphanumeric.sample_string(&mut rand::rng(), 10);
+    let text = String::from("pooong");
     app.insert_resource(SessionId(text));
 }
 
-fn spawn_text_zone(mut commands: Commands, mut session_id: ResMut<SessionId>) {
+fn spawn_text_zone(mut commands: Commands, session_id: Res<SessionId>) {
     commands
         .spawn(Node { ..default() })
         .with_children(|parent| {

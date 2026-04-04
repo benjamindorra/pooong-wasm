@@ -11,6 +11,7 @@ pub fn setup_ping_pong_scene(
     mut materials: ResMut<Assets<StandardMaterial>>,
     local_players: Res<LocalPlayers>,
 ) {
+    info!("Started rendering scene");
     for handle in &local_players.0 {
         let start_pos = if *handle == 0 {
             PLAYER1_CAMERA_POS
@@ -33,6 +34,7 @@ pub fn setup_ping_pong_scene(
                 z: 0.,
             },
         ));
+        info!("Done rendering scene");
     }
 
     // Table Player 1 side
