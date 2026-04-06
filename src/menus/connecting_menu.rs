@@ -1,18 +1,19 @@
 use crate::ipc::*;
-use crate::menus::utils::*;
 use crate::{config::Config, ipc::GameState};
 use bevy::prelude::*;
+use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use bevy_ggrs::ggrs;
 use bevy_matchbox::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(
-        OnEnter(GameState::ConnectingMenu),
-        (clear_menu, spawn_camera2d, start_matchbox_socket).chain(),
-    );
+    app.add_systems(OnEnter(GameState::ConnectingMenu), start_matchbox_socket);
     app.add_systems(
         Update,
         wait_for_players.run_if(in_state(GameState::ConnectingMenu)),
+    );
+    app.add_systems(
+        EguiPrimaryContextPass,
+        spawn_connecting_spinner.run_if(in_state(GameState::ConnectingMenu)),
     );
 }
 
@@ -68,6 +69,10 @@ pub fn wait_for_players(
     next_state.set(GameState::Game);
 }
 
-fn spawn_connecting_throbber() {}
-
-fn connecting_throbber() {}
+fn spawn_connecting_spinner(mut contexts: EguiContexts) -> Result {
+    let ctx = contexts.ctx_mut()?;
+    egui::CentralPanel::default().show(ctx, |ui| {
+        ui.spinner();
+    });
+    Ok(())
+}

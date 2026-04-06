@@ -1,45 +1,39 @@
 use crate::ipc::GameState;
 use crate::menus::utils::*;
 use bevy::prelude::*;
+use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
         OnEnter(GameState::StartMenu),
-        (clear_menu, spawn_camera2d, spawn_multiplayer_button).chain(),
+        (clear_menu, spawn_camera2d).chain(),
+    );
+    app.add_systems(
+        EguiPrimaryContextPass,
+        spawn_menu.run_if(in_state(GameState::StartMenu)),
     );
 }
 
-fn to_multiplayer_menu(_click: On<Pointer<Click>>, mut next_state: ResMut<NextState<GameState>>) {
-    next_state.set(GameState::MultiplayerMenu);
-}
-
-fn spawn_multiplayer_button(mut commands: Commands) {
-    commands
-        .spawn(Node { ..default() })
-        .with_children(|parent| {
-            parent
-                .spawn(menu_button("Multiplayer".to_string()))
-                .observe(to_multiplayer_menu);
+fn spawn_menu(mut contexts: EguiContexts, mut next_state: ResMut<NextState<GameState>>) -> Result {
+    let ctx = contexts.ctx_mut()?;
+    egui::CentralPanel::default().show(ctx, |ui| {
+        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+            egui::Frame::default().inner_margin(400.).show(ui, |ui| {
+                ui.heading(
+                    egui::RichText::new("Welcome to POOONG").font(egui::FontId::proportional(40.0)),
+                );
+            });
+            egui::Frame::default().inner_margin(400.).show(ui, |ui| {
+                if ui
+                    .button(
+                        egui::RichText::new("Multiplayer").font(egui::FontId::proportional(30.0)),
+                    )
+                    .clicked()
+                {
+                    next_state.set(GameState::MultiplayerMenu);
+                };
+            });
         });
-}
-
-fn menu_button(text: String) -> impl Bundle {
-    (
-        Button,
-        Node {
-            width: Val::Px(200.0),
-            height: Val::Px(75.0),
-            border: UiRect::all(Val::Px(5.0)),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        BorderColor::all(Color::srgb(1., 0., 0.)),
-        /*children![
-            Text::new(text),
-            TextFont {
-                font_size: 40.0,
-                ..default()
-            },
-        ],*/
-    )
+    });
+    Ok(())
 }

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 bevy = { version = "0.18.0"}
+bevy_egui = "0.39.1"
 bevy_ggrs = "0.20.0"
 bevy_matchbox = { version = "0.14", features = ["ggrs"] }
 getrandom = {version = "0.4.2", features = ["wasm_js"]}

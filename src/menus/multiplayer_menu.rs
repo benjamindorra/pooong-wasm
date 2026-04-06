@@ -1,88 +1,47 @@
 use crate::ipc::*;
-use crate::menus::utils::*;
 use bevy::prelude::*;
+use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use rand::distr::{Alphanumeric, SampleString};
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(
-        OnEnter(GameState::MultiplayerMenu),
-        (
-            clear_menu,
-            spawn_camera2d,
-            spawn_text_zone,
-            spawn_connect_button,
-        )
-            .chain(),
-    );
-    //let text = Alphanumeric.sample_string(&mut rand::rng(), 10);
-    let text = String::from("pooong");
+    let text = Alphanumeric.sample_string(&mut rand::rng(), 10);
     app.insert_resource(SessionId(text));
+    app.add_systems(
+        EguiPrimaryContextPass,
+        spawn_multiplayer_menu.run_if(in_state(GameState::MultiplayerMenu)),
+    );
 }
 
-fn spawn_text_zone(mut commands: Commands, session_id: Res<SessionId>) {
-    commands
-        .spawn(Node { ..default() })
-        .with_children(|parent| {
-            parent.spawn(text_zone(session_id.0.clone()));
+fn spawn_multiplayer_menu(
+    mut contexts: EguiContexts,
+    mut session_id: ResMut<SessionId>,
+    mut next_state: ResMut<NextState<GameState>>,
+) -> Result {
+    let ctx = contexts.ctx_mut()?;
+    egui::CentralPanel::default().show(ctx, |ui| {
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            egui::Frame::default()
+                .inner_margin(800.)
+                .outer_margin(800.)
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new("Game id: ").font(egui::FontId::proportional(30.)),
+                    );
+                    ui.text_edit_singleline(&mut session_id.0);
+                    if ui
+                        .button(egui::RichText::new("🗐").font(egui::FontId::proportional(30.)))
+                        .clicked()
+                    {
+                        ctx.copy_text(session_id.0.clone());
+                    };
+                    if ui
+                        .button(egui::RichText::new("⮊").font(egui::FontId::proportional(30.)))
+                        .clicked()
+                    {
+                        next_state.set(GameState::ConnectingMenu);
+                    };
+                });
         });
-}
-
-fn text_zone(text: String) -> impl Bundle {
-    (
-        Label,
-        Node {
-            width: Val::Px(500.),
-            height: Val::Px(50.),
-            grid_column: GridPlacement::start_end(1, 3),
-            grid_row: GridPlacement::start_end(4, 5),
-            ..default()
-        },
-        children![
-            Text::new(text),
-            TextFont {
-                font_size: 40.0,
-                ..default()
-            },
-        ],
-    )
-}
-
-fn copy_game_id() {}
-
-fn spawn_copy_button() {}
-
-fn copy_button() {}
-
-fn to_connecting_menu(_clicks: On<Pointer<Click>>, mut next_state: ResMut<NextState<GameState>>) {
-    next_state.set(GameState::ConnectingMenu);
-}
-
-fn spawn_connect_button(mut commands: Commands) {
-    commands
-        .spawn(Node { ..default() })
-        .with_children(|parent| {
-            parent.spawn(connect_button()).observe(to_connecting_menu);
-        });
-}
-
-fn connect_button() -> impl Bundle {
-    (
-        Button,
-        Node {
-            width: Val::Px(50.0),
-            height: Val::Px(50.0),
-            border: UiRect::all(Val::Px(5.0)),
-            grid_column: GridPlacement::start_end(4, 5),
-            grid_row: GridPlacement::start_end(4, 5),
-            ..default()
-        },
-        BorderColor::all(Color::srgb(1.0, 1.0, 1.0)),
-        children![
-            Text::new("c"),
-            TextFont {
-                font_size: 40.0,
-                ..default()
-            },
-        ],
-    )
+    });
+    Ok(())
 }
